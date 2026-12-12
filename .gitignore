@@ -1,0 +1,59 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+agentic-chatbot-main
+
+# Playwright artifacts (two-profile smoke)
+test-results
+playwright-report
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.env
+.env.production
+*.pdf
+
+# Claude Code analysis artifacts
+ANALYSIS_INDEX.md
+COVERAGE_MATRIX_SUMMARY.md
+TEST_ANALYSIS_*.txt
+TEST_ANALYSIS_*.md
+TEST_COVERAGE_ANALYSIS.md
+TEST_FINDINGS_SUMMARY.md
+TEST_GAPS_RECOMMENDATIONS.md
+TEST_IMPROVEMENTS.md
+TEST_QUICK_REFERENCE.txt
+docs/RECOMMENDED_TEST_CASES.md
+docs/TESTING_ROADMAP.md
+docs/TEST_*.md
+MAINNET-RISK-REGISTER.md
+
+# Working specs and plans stay local — they are drafting material, not
+# deliverables, and they go stale the moment the code lands. Matches
+# sphere-sdk/.gitignore:41 and sphere-api; this repo was the only one relying
+# on nobody running `git add .` (which has already swept them into a commit
+# once).
+docs/superpowers/
+
+# Local env backups (see .env.bak.* created by tooling) — never commit these.
+.env.bak.*
+.env.local

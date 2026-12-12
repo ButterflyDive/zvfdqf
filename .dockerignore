@@ -1,0 +1,19 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+# Whitelist approach: exclude everything, then allow only what's needed for build
+*
+
+# Node build inputs
+!package.json
+!package-lock.json
+!src/
+!public/
+!tsconfig*.json
+!vite.config.ts
+
+# Entrypoint for ssl-manager stage + runtime config substitution (both images)
+!deploy/entrypoint.sh
+!deploy/runtime-config.sh
+# nginx server config + security headers (COPYed in the runtime stage). The
+# whitelist above starts with `*`, so without these the COPY fails outright.
+!deploy/nginx.conf
+!deploy/security-headers.conf

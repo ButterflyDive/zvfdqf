@@ -1,0 +1,156 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+/**
+ * Per-environment config the container supplies at START, not at build.
+ *
+ * WHY THIS EXISTS AND WHEN TO USE IT — READ BEFORE ADDING A VALUE.
+ * Vite inlines `import.meta.env.VITE_*` into the bundle, so the Docker image
+ * bakes `__RUNTIME_*__` placeholder strings and sed-rewrites them at container
+ * start (deploy/runtime-config.sh). That mechanism carries plain VALUES fine,
+ * but it CANNOT carry anything a branch decides on: Rollup statically evaluates
+ * branch conditions against the baked literal and prunes the dead side, so the
+ * decision is frozen at build time no matter what the container substitutes.
+ * That already happened once with the subscription flags.
+ *
+ * The fold direction is what makes this dangerous rather than merely broken:
+ *   `env === 'true'`  folds to FALSE  → a feature is stuck off (annoying)
+ *   `Boolean(env)`    folds to TRUE   → a capability is stuck ON (unsafe), and
+ *                     the placeholder is ERASED from the file, so the CI guard
+ *                     that greps for surviving `__RUNTIME_` placeholders cannot
+ *                     see it either.
+ *
+ * A read of a `window` global is unfoldable by construction — no optimizer can
+ * know a global's value. So: anything that GATES a branch (feature flags,
+ * capability/availability decisions) belongs here; a value that is only ever
+ * passed through may use the sed placeholders.
+ *
+ * Written by deploy/runtime-config.sh into /runtime-config.js, loaded as a
+ * classic script in <head> BEFORE the module bundle (src/index.html) — so
+ * module-scope consts may read it safely. Dev and GitHub Pages builds ship the
+ * default empty object (public/runtime-config.js) and fall back to the VITE_*
+ * env baked at build time.
+ */
+
+export interface SphereRuntimeConfig {
+  SUBSCRIPTION_ENABLED?: string;
+  PAID_PLANS_ENABLED?: string;
+  /**
+   * Whether this deployment sells paid plans, per KIND of network:
+   *
+   *              | testnet | mainnet
+   *   staging    |  sells  |  sells
+   *   production |  hides  |  sells
+   *
+   * Both read exactly 'true'. _TESTNET is the one production leaves unset: a
+   * test network's tokens are worthless, so charging real money for a key that
+   * only works there is a mistake a live deployment must not make, while
+   * staging has to be able to rehearse exactly that purchase.
+   *
+   * Which network answers to which flag is requiresSalesOptIn() in
+   * networkCapabilities.ts — an allowlist, so a future testnet needs no new
+   * variable and no policy is guessed from a network's name.
+   *
+   * The legacy deployment-wide PAID_PLANS_ENABLED above still answers for
+   * real-money networks when _MAINNET is unset, so the code can ship before the
+   * env is renamed.
+   */
+  PAID_PLANS_ENABLED_TESTNET?: string;
+  PAID_PLANS_ENABLED_MAINNET?: string;
+
+  /** Per-network wallet-api backend bases; absent/empty = not served here. */
+  WALLET_API_URL_TESTNET2?: string;
+  WALLET_API_URL_MAINNET?: string;
+  /** Deliberate mainnet rollout switch; anything but exactly 'true' is off. */
+  MAINNET_ROLLOUT_ENABLED?: string;
+  /**
+   * Declares wallet-api custody (#351). Here rather than on a sed placeholder
+   * because it gates branches — the availability gate and the #351 throw. As a
+   * placeholder it const-folded to a hardcoded `true` and vanished from the
+   * bundle, arming both unconditionally and making the flag inert.
+   */
+  REQUIRE_WALLET_API?: string;
+  /**
+   * Which network a wallet with no stored choice starts on. Lets a
+   * mainnet-first deployment exist without a rebuild.
+   *
+   * ⚠️ Changing this on a LIVE deployment moves every user who never chose a
+   * network — they would open an empty balance on another network and read it
+   * as lost funds. To take existing users to mainnet, ship the invitation
+   * (shouldAnnounceMainnet) instead and leave this alone.
+   */
+  DEFAULT_NETWORK?: string;
+  /**
+   * The bridge return service for the Sepolia USDC deployment, which checks burns
+   * against the testnet2 trust base. Here rather than on a sed placeholder because
+   * it decides whether bridge-out is offered for that asset at all, and a baked
+   * placeholder folds that decision open. Empty = bridging in only, even when the
+   * build baked a VITE_ value: unlike runtimeSetting(), a container's empty key wins
+   * (the bridge module's Sepolia USDC asset). Absent (no container) = the build's value.
+   */
+  BRIDGE_RETURN_SERVICE_URL_SEPOLIA_USDC?: string;
+  /**
+   * The one Ethereum account a Sepolia USDC return fee may be paid to. Here rather
+   * than on a sed placeholder because it decides whether a burn is refused. Read like
+   * the service URL above: a container's key wins even when empty (no account is
+   * pinned, the one the service names is paid), and the build's VITE_ value is used
+   * only when no container wrote the config.
+   */
+  BRIDGE_RETURN_FEE_RECIPIENT_SEPOLIA_USDC?: string;
+  /**
+   * The Reown (WalletConnect) project ID, which lets the bridge sign with a wallet app on a
+   * phone. Not a secret: it ships in the bundle, and the project's allowlist names the origins
+   * that may use it. Here rather than on a sed placeholder because it decides whether
+   * WalletConnect is offered at all. Read like the bridge keys above: a container's key wins
+   * even when empty (not offered), and the build's VITE_ value is used only when no container
+   * wrote the config.
+   */
+  WALLETCONNECT_PROJECT_ID?: string;
+  /**
+   * Keep this whole deployment out of search results (exactly 'true'): staging,
+   * since it serves the same pages as production. Here rather than on a sed
+   * placeholder because it decides which robots meta every route gets. Production
+   * leaves it unset. deploy/runtime-config.sh also swaps robots.txt and adds an
+   * X-Robots-Tag header when it is set (src/config/seo.ts, docs/SEO.md).
+   */
+  SEO_NOINDEX?: string;
+}
+
+/** The container-supplied config, or undefined (SSR / not yet written). */
+export function readRuntimeConfig(): SphereRuntimeConfig | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as { __SPHERE_RUNTIME_CONFIG__?: SphereRuntimeConfig })
+    .__SPHERE_RUNTIME_CONFIG__;
+}
+
+/**
+ * Runtime value if present and non-empty, else the build-time env value.
+ * Empty string means "not set on the container env" (runtime-config.sh always
+ * writes every key), so it must not shadow a value baked at build time.
+ */
+export function runtimeSetting(
+  key: keyof SphereRuntimeConfig,
+  envValue: string | undefined,
+): string | undefined {
+  const value = readRuntimeConfig()?.[key];
+  if (value === undefined || value === '') return envValue;
+  return value;
+}
+
+/** A runtime flag is on only for EXACTLY 'true' (matches runtime-config.sh). */
+export function runtimeFlag(key: keyof SphereRuntimeConfig, envValue: string | undefined): boolean {
+  return runtimeSetting(key, envValue) === 'true';
+}
+
+/**
+ * Per-wallet SGW subscription keys are in use.
+ *
+ * Defined in this leaf, and re-exported from src/config/subscription.ts as the
+ * public name, because the network availability gate has to know it too: a
+ * real-value network cannot run on the shared build-time aggregator key, so
+ * offering it while subscriptions are off would offer a network that is
+ * guaranteed to throw at provider composition. subscription.ts derives its base
+ * URL from the active network, so network.ts cannot import from it.
+ */
+export const SUBSCRIPTION_ENABLED = runtimeFlag(
+  'SUBSCRIPTION_ENABLED',
+  import.meta.env.VITE_SUBSCRIPTION_ENABLED as string | undefined,
+);
